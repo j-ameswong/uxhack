@@ -57,7 +57,7 @@
 │   │   │   ├── theme.css           # Pixel-art colour scheme + CSS animations
 │   │   │   └── tailwind.css
 │   │   └── assets/                 # MP3 audio + images
-│   └── vite.config.js      # Proxy: /api → localhost:3001
+│   └── vite.config.js      # Proxy: /api → 127.0.0.1:3001
 ├── server/
 │   ├── routes/
 │   │   ├── submissions.js  # POST /api/submit, PATCH /:id/name, PATCH /:id/frame-color
@@ -224,10 +224,13 @@ Table: `submissions`
 | `gameover` | `gameover.mp3` | Time expires |
 
 ### Stage 9 — Deployment ✅
-- Deployed (Railway or Render)
-- `VITE_API_URL` env var for production API routing
-- Server serves `/client/dist` as static files in production
-- `PORT` and `CLIENT_URL` env vars for server config
+- **Client:** Vercel (`client/vercel.json` SPA rewrite). `VITE_API_URL` is baked in at build time — redeploy after changing it.
+- **Server + DB:** self-hosted on the `homelab` tailnet node, exposed publicly via Tailscale Funnel (`https://homelab.<tailnet>.ts.net`). Originally on Railway; trial expired and that data was lost.
+- Server binds to `127.0.0.1` only (`HOST` env, default `127.0.0.1`) — Funnel is the only public entry point.
+- Runs as a systemd service under nvm-managed Node LTS (see README → Deployment).
+- `PORT`, `HOST` and `CLIENT_URL` env vars for server config. CORS allows exactly one origin (`CLIENT_URL`, no trailing slash).
+- Server does **not** serve `client/dist` — the frontend is Vercel-only.
+- `better-sqlite3` is native: after an LTS Node upgrade, run `npm run build` in `server/` (rebuilds it) before restarting.
 
 ---
 

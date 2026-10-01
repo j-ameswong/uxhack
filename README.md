@@ -117,7 +117,80 @@ cd server && npm install && cd ..
 npm run dev
 ```
 
-The Vite dev server proxies `/api` to `localhost:3001` automatically.
+The Vite dev server proxies `/api` to `127.0.0.1:3001` automatically.
+
+---
+
+## Deployment
+
+The frontend is hosted on **Vercel**. The API and its SQLite database are **self-hosted** and exposed publicly through **Tailscale Funnel**.
+
+### Server
+
+The server listens on `127.0.0.1` only, so Funnel is the only way in from outside.
+
+| Env var | Default | Description |
+|---|---|---|
+| `PORT` | `3001` | Port to listen on |
+| `HOST` | `127.0.0.1` | Interface to bind |
+| `CLIENT_URL` | `http://localhost:5173` | Allowed CORS origin (exact match, no trailing slash) |
+
+```bash
+nvm install --lts && nvm use --lts
+git clone <repo> /opt/snakeup && cd /opt/snakeup/server
+npm ci   # better-sqlite3 is compiled against the active Node version
+```
+
+Run it with systemd at `/etc/systemd/system/snakeup.service`. `User=` must be the account that installed nvm, so `$HOME/.nvm` resolves:
+
+```ini
+[Unit]
+Description=SnakeUp API
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/snakeup/server
+ExecStart=/bin/bash -c 'source "$HOME/.nvm/nvm.sh" && nvm use --lts --silent && exec node index.js'
+Environment=PORT=3001
+Environment=CLIENT_URL=https://<your-app>.vercel.app
+Restart=on-failure
+User=<your-user>
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now snakeup
+journalctl -u snakeup -f
+```
+
+After a new Node LTS is installed, rebuild the native module before restarting. Otherwise the server fails with a `NODE_MODULE_VERSION` mismatch:
+
+```bash
+cd /opt/snakeup/server && nvm use --lts && npm run build && sudo systemctl restart snakeup
+```
+
+### Tailscale Funnel
+
+```bash
+sudo tailscale funnel --bg 3001
+curl https://homelab.<tailnet>.ts.net/api/health   # → {"status":"ok"}
+```
+
+The first run prompts you to enable HTTPS certificates and the `funnel` node attribute in the tailnet policy. `--bg` keeps Funnel running across restarts.
+
+### Client (Vercel)
+
+Set `VITE_API_URL=https://homelab.<tailnet>.ts.net` (no trailing slash) in the Vercel project, then **redeploy**. The value is baked in at build time.
+
+### Backups
+
+The database is a single file at `server/data/snekup.db`. Back it up on a schedule:
+
+```bash
+sqlite3 /opt/snakeup/server/data/snekup.db ".backup /path/to/backups/snekup-$(date +%F).db"
+```
 
 ---
 

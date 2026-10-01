@@ -8,6 +8,8 @@ const leaderboardRouter = require("./routes/leaderboard");
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+// Loopback only — public traffic arrives via Tailscale Funnel
+const HOST = process.env.HOST || '127.0.0.1';
 
 app.use(helmet());
 app.use(cors({
@@ -22,6 +24,6 @@ app.get("/api/health", (_req, res) => {
 app.use("/api/submit", submissionsRouter);
 app.use("/api/leaderboard", leaderboardRouter);
 
-app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+app.listen(PORT, HOST, () => {
+  console.log(`Server running on http://${HOST}:${PORT}`);
 });
