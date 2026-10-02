@@ -38,6 +38,9 @@ export function useSnakeGame({ onComplete } = {}) {
   const elapsedMsRef = useRef(0)
   const deathsRef = useRef(0)
   deathsRef.current = deaths
+  // Bumped on time-up and replay so delayed resumes scheduled by the abandoned
+  // run (death countdown, Verify appearance) don't restart the engine.
+  const runIdRef = useRef(0)
 
   // Login form values passed in via beginGame — used for in-game validation
   const loginValuesRef = useRef({ name: '', email: '', secret: '' })
@@ -66,17 +69,19 @@ export function useSnakeGame({ onComplete } = {}) {
     setTimeout(() => setIsFlashing(false), 100)
 
     // After flash, 3-2-1 countdown then resume (snake only was reset by engine)
-    setTimeout(() => {
+    const runId = runIdRef.current
+    const inSameRun = (fn) => () => { if (runIdRef.current === runId) fn() }
+    setTimeout(inSameRun(() => {
       playAudio('countdown'); setDeathCountdown(3)
-      setTimeout(() => { playAudio('countdown'); setDeathCountdown(2) }, 1000)
-      setTimeout(() => { playAudio('countdown'); setDeathCountdown(1) }, 2000)
-      setTimeout(() => {
+      setTimeout(inSameRun(() => { playAudio('countdown'); setDeathCountdown(2) }), 1000)
+      setTimeout(inSameRun(() => { playAudio('countdown'); setDeathCountdown(1) }), 2000)
+      setTimeout(inSameRun(() => {
         setDeathCountdown(null)
         const newRate = engineRef.current?.tickRateMs ?? TICK_RATE_MS
         setTickRate(newRate)
         resumeGame() // resume at preserved tick rate
-      }, 3000)
-    }, 800)
+      }), 3000)
+    }), 800)
   }, [playAudio]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleFieldCaptured = useCallback((field) => {
@@ -100,6 +105,9 @@ export function useSnakeGame({ onComplete } = {}) {
     setCapturedField(null)
     setShowFailed(true)
     engineRef.current?.stop()
+    runIdRef.current += 1
+    setDeathCountdown(null)
+    setVerifyAppearing(false)
     setDeaths(d => d + 1)
     confirmedCountRef.current = 0
     setTimeout(() => {
@@ -123,7 +131,7 @@ export function useSnakeGame({ onComplete } = {}) {
     }, 1500)
   }, [engineRef, playAudio]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Timer pauses during field capture overlay AND during post-input countdown
+  // Timer pauses only during the 1s post-input countdown — it keeps running while the input overlay is open
   const { display: timerDisplay, elapsedMs, penalize } = useTimer(
     started,
     timerPaused,
@@ -184,6 +192,7 @@ export function useSnakeGame({ onComplete } = {}) {
           const data = await res.json()
           rank = data.rank
           snapshot.id = data.id
+          snapshot.editToken = data.editToken
         } else {
           submitError = true
         }
@@ -220,7 +229,9 @@ export function useSnakeGame({ onComplete } = {}) {
         setVerifyAppearing(true)
         const eng = engineRef.current
         eng.onTick({ snake: [...eng.snake], fields: eng.fields, gameOver: false })
+        const runId = runIdRef.current
         setTimeout(() => {
+          if (runIdRef.current !== runId) return
           setVerifyAppearing(false)
           resumeGame()
         }, 2000)
@@ -336,6 +347,7 @@ export function useSnakeGame({ onComplete } = {}) {
   // Full reset back to pre-game-form state — no navigation needed.
   const resetForReplay = useCallback(() => {
     engineRef.current?.stop()
+    runIdRef.current += 1
 
     // Reset all UI state
     setDeaths(0)

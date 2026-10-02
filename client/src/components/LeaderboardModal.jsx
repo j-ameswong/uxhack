@@ -104,8 +104,15 @@ export function LeaderboardModal({ currentId, currentRank }) {
 
   useEffect(() => {
     fetch(`${import.meta.env.VITE_API_URL}/api/leaderboard`)
-      .then(r => r.json())
-      .then(data => { setEntries(data); setLoading(false) })
+      .then(r => {
+        if (!r.ok) throw new Error(`leaderboard fetch failed: ${r.status}`)
+        return r.json()
+      })
+      .then(data => {
+        if (!Array.isArray(data)) throw new Error('leaderboard response is not a list')
+        setEntries(data)
+        setLoading(false)
+      })
       .catch(() => { setError(true); setLoading(false) })
   }, [])
 

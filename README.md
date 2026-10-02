@@ -153,6 +153,7 @@ WorkingDirectory=/opt/snakeup/server
 ExecStart=/bin/bash -c 'source "$HOME/.nvm/nvm.sh" && nvm use --lts --silent && exec node index.js'
 Environment=PORT=3001
 Environment=CLIENT_URL=https://<your-app>.vercel.app
+Environment=NODE_ENV=production
 Restart=on-failure
 User=<your-user>
 
@@ -163,6 +164,13 @@ WantedBy=multi-user.target
 ```bash
 sudo systemctl daemon-reload && sudo systemctl enable --now snakeup
 journalctl -u snakeup -f
+```
+
+To update an existing install, pull and reinstall dependencies before restarting. Otherwise a newly added dependency crash-loops the service with `MODULE_NOT_FOUND`. If the unit file in this README changed, update `/etc/systemd/system/snakeup.service` first:
+
+```bash
+cd /opt/snakeup && git pull && cd server && nvm use --lts && npm ci
+sudo systemctl daemon-reload && sudo systemctl restart snakeup
 ```
 
 After a new Node LTS is installed, rebuild the native module before restarting. Otherwise the server fails with a `NODE_MODULE_VERSION` mismatch:
@@ -183,6 +191,10 @@ The first run prompts you to enable HTTPS certificates and the `funnel` node att
 ### Client (Vercel)
 
 Set `VITE_API_URL=https://homelab.<tailnet>.ts.net` (no trailing slash) in the Vercel project, then **redeploy**. The value is baked in at build time.
+
+When a change touches both the API and the client, **deploy the server first, then redeploy Vercel right away**. Until Vercel finishes, open tabs on the old bundle can't edit names or colours.
+
+> **Testing from a tailnet device:** MagicDNS resolves the Funnel hostname to a `100.x` tailnet address. Chrome treats that as a local network, so a fetch from the public Vercel site is blocked unless you allow *Local network access* for the site. Real visitors go through Funnel's public IPs and aren't affected.
 
 ### Backups
 
@@ -213,12 +225,22 @@ sqlite3 /opt/snakeup/server/data/snekup.db ".backup /path/to/backups/snekup-$(da
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/api/health` | Health check — `{ status: "ok" }` |
-| `POST` | `/api/submit` | Submit a run: `{ name, email, timeMs, deaths }` → `{ rank, id }` |
+| `POST` | `/api/submit` | Submit a run: `{ name, email, timeMs, deaths }` → `{ rank, id, editToken }` |
 | `GET` | `/api/leaderboard` | Top 10, sorted by time then deaths |
-| `PATCH` | `/api/submit/:id/name` | One-time display name edit |
-| `PATCH` | `/api/submit/:id/frame-color` | Set leaderboard frame colour(s) |
+| `PATCH` | `/api/submit/:id/name` | One-time display name edit. Requires `Authorization: Bearer <editToken>` |
+| `PATCH` | `/api/submit/:id/frame-color` | Set leaderboard frame colour(s) (`#rrggbb`). Requires `Authorization: Bearer <editToken>` |
 
 Email is SHA-256 hashed before storage. Raw email is never persisted.
+
+### Security
+
+The API is public, and CORS doesn't stop non-browser clients, so the server validates everything itself:
+
+- **Edit tokens:** `POST /api/submit` returns a random `editToken`, and only its hash is stored. Both PATCH endpoints require it, so nobody can edit someone else's entry.
+- **Score plausibility:** `timeMs` must be ≤ 120s and ≥ the in-game typing penalties the submitted name and email imply. Instant fake scores are rejected. The game runs client-side, so this raises the bar but can't fully prevent cheating.
+- **Input validation:** names are 1–20 visible characters, with invisible and bidi characters stripped. Colours must be hex. Numbers are range-checked.
+- **Rate limiting:** per visitor IP. 120 requests/min on the API; 60 accepted submits per 10 min.
+- **Errors:** always JSON, never stack traces.
 
 ---
 
@@ -249,9 +271,10 @@ Email is SHA-256 hashed before storage. Raw email is never persisted.
 │           └── GameContext.jsx  # Captured form values (name, email, password)
 └── server/
     ├── routes/
-    │   ├── submissions.js   # POST /api/submit, 2× PATCH endpoints
+    │   ├── submissions.js   # POST /api/submit, 2× PATCH endpoints (validation, edit tokens)
     │   └── leaderboard.js   # GET /api/leaderboard (top 10)
     ├── db.js                # SQLite connection + schema init
+    ├── rateLimits.js        # Per-IP rate limiters
     └── index.js             # Express server entry point
 ```
 

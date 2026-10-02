@@ -63,7 +63,8 @@
 │   │   ├── submissions.js  # POST /api/submit, PATCH /:id/name, PATCH /:id/frame-color
 │   │   └── leaderboard.js  # GET /api/leaderboard
 │   ├── db.js               # SQLite connection + schema init (auto-migrates)
-│   └── index.js            # Express entry, CORS, Helmet
+│   ├── rateLimits.js       # Per-IP express-rate-limit limiters
+│   └── index.js            # Express entry, CORS, Helmet, rate limit, JSON error handler
 └── CLAUDE.md
 ```
 
@@ -71,19 +72,29 @@
 
 ## API Contract
 
+All errors are JSON `{ error }` — never HTML or stack traces. Any `/api` route can return `429` (rate limited, see Stage 9).
+
 ### `POST /api/submit`
 - **Body:** `{ name, email, timeMs, deaths }`
-- **Success:** `201` → `{ rank, id }`
-- **Failure:** `400` on invalid input
+- **Success:** `201` → `{ rank, id, editToken }` — `editToken` is shown once; only its SHA-256 is stored
+- **Failure:** `400` on invalid input:
+  - `name` — cleaned (tabs/newlines → space; invisible/format chars stripped except ZWNJ/ZWJ; trimmed), then 1–20 code points with at least one visible character
+  - `email` — trimmed, ≤ 254 chars, `x@y.z` format
+  - `deaths` — integer 0–100000
+  - `timeMs` — finite, ≤ 120000 (run timer), and ≥ `(nameChars + emailChars + 12) × 1000` — every typed character costs 1s in-game, and Password + Verify need ≥ 12 keystrokes. Keep this in sync with `useTimer.js`, `handleCharTyped` and `PASSWORD_RULES`.
+- Limited to 60 accepted submits per 10 min per IP
 
 ### `PATCH /api/submit/:id/name`
-- **Body:** `{ name }` — one-time display name edit
+- **Headers:** `Authorization: Bearer <editToken>`
+- **Body:** `{ name }` — one-time display name edit, same rules as POST `name`
 - **Success:** `200 { ok: true }`
-- **Failure:** `403` if already changed, `404` if not found
+- **Failure:** `401` no/malformed token, `403` wrong token or already changed, `404` if not found, `400` invalid name
 
 ### `PATCH /api/submit/:id/frame-color`
-- **Body:** `{ frameColor, frameColor2? }` — set leaderboard frame colour(s)
+- **Headers:** `Authorization: Bearer <editToken>`
+- **Body:** `{ frameColor, frameColor2? }` — `#rrggbb` hex, stored lowercase; `frameColor2` may be omitted/null
 - **Success:** `200 { ok: true }`
+- **Failure:** `401` / `403` / `404` as above, `400` invalid colour
 
 ### `GET /api/leaderboard`
 - **Response:** `[{ rank, id, name, timeMs, deaths, frameColor, frameColor2, createdAt }]` (top 10, sorted by `timeMs` ASC, then `deaths` ASC)
@@ -110,6 +121,7 @@ Table: `submissions`
 | `frame_color` | TEXT DEFAULT NULL | Hex string e.g. `#ffd700` |
 | `frame_color_2` | TEXT DEFAULT NULL | Second hex for dual-gradient (top 3 only) |
 | `name_changed` | INTEGER DEFAULT 0 | Prevents editing display name more than once |
+| `edit_token_hash` | TEXT DEFAULT NULL | SHA-256 hex of the edit token. NULL for rows created before tokens existed — those can't be edited |
 | `created_at` | DATETIME DEFAULT CURRENT_TIMESTAMP | |
 
 **Rank calculation:** `SELECT COUNT(*) FROM submissions WHERE time_ms < ? OR (time_ms = ? AND deaths < ?)` + 1
@@ -169,7 +181,7 @@ Table: `submissions`
 ### Stage 4 — Field Capture & Input Mode ✅
 - Collision detection in `engine.tick()`
 - `InputOverlay.jsx`: pixel-art input modal, field-specific validation
-- Timer pauses during input overlay
+- Timer keeps running while the input overlay is open; pauses only during the 1s countdown after each confirm
 - `useGameContext`: stores confirmed field values
 - Per-character penalty: −1s + snake grows 1 segment with character label
 
@@ -191,7 +203,7 @@ Table: `submissions`
 - shadcn/ui components throughout
 
 ### Stage 7 — HUD & Completion Screen ✅
-- Timer HUD: 120s countdown, pauses during input, penalty flash
+- Timer HUD: 120s countdown, pauses only during the 1s post-confirm countdown, penalty flash
 - Death counter HUD
 - 3-2-1 countdown overlay after death
 - Time's up overlay; +1 death, restart
@@ -231,6 +243,9 @@ Table: `submissions`
 - `PORT`, `HOST` and `CLIENT_URL` env vars for server config. CORS allows exactly one origin (`CLIENT_URL`, no trailing slash).
 - Server does **not** serve `client/dist` — the frontend is Vercel-only.
 - `better-sqlite3` is native: after an LTS Node upgrade, run `npm run build` in `server/` (rebuilds it) before restarting.
+- `trust proxy` = `loopback`: Funnel overwrites `X-Forwarded-For` with the visitor IP, so `req.ip` is the real client. Rate limits (`server/rateLimits.js`): 120 req/min per IP on all `/api`; 60 accepted submits per 10 min per IP. Limited requests are logged as `rate limited <ip> ...`.
+- Last-resort error handler in `index.js` returns JSON without stacks; the systemd unit also sets `NODE_ENV=production`.
+- **Deploy order for API changes:** deploy the server first, then redeploy Vercel immediately. Old bundles can't edit names/colours (no edit token) during the gap.
 
 ---
 

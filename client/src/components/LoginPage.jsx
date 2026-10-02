@@ -140,11 +140,14 @@ export function LoginPage() {
   }, [gameResult]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function saveName() {
-    if (!displayName.trim() || !gameResult?.id) return;
+    if (!displayName.trim() || !gameResult?.id || !gameResult.editToken) return;
     try {
       const res = await fetch(`${import.meta.env.VITE_API_URL}/api/submit/${gameResult.id}/name`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${gameResult.editToken}`,
+        },
         body: JSON.stringify({ name: displayName.trim() }),
       });
       if (res.ok) {
@@ -158,14 +161,17 @@ export function LoginPage() {
   }
 
   async function saveFrameColors(color1, color2) {
-    if (!gameResult?.id) return;
+    if (!gameResult?.id || !gameResult.editToken) return;
     const isTop3 = gameResult.rank != null && gameResult.rank <= 3;
     const body = { frameColor: color1 ?? frameColor };
     if (isTop3) body.frameColor2 = color2 ?? frameColor2;
     try {
       const res = await fetch(`${import.meta.env.VITE_API_URL}/api/submit/${gameResult.id}/frame-color`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${gameResult.editToken}`,
+        },
         body: JSON.stringify(body),
       });
       if (res.ok) {
@@ -492,6 +498,7 @@ export function LoginPage() {
                     id="name"
                     type="text"
                     placeholder="Your name"
+                    maxLength={20}
                     value={formName}
                     onChange={(e) => handleFieldChange(setFormName, "name", e.target.value, (v) => v.trim().length > 0)}
                     onKeyDown={handleInputKeyDown}
@@ -515,6 +522,7 @@ export function LoginPage() {
                     id="email"
                     type="email"
                     placeholder="you@example.com"
+                    maxLength={254}
                     value={formEmail}
                     onChange={(e) => handleFieldChange(setFormEmail, "email", e.target.value, (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()))}
                     onKeyDown={handleInputKeyDown}
@@ -705,7 +713,7 @@ export function LoginPage() {
 
       {/* ── Post-game leaderboard overlay ── */}
       {gameResult && (() => {
-        const { rank, id, deaths: resultDeaths, timeMs, submitError } = gameResult;
+        const { rank, id, editToken, deaths: resultDeaths, timeMs, submitError } = gameResult;
         const isTop3 = rank != null && rank <= 3;
         return (
           <div className="absolute inset-0 z-40 overflow-hidden flex items-center justify-center p-4" style={{ backgroundColor: '#1a1a2e' }}>
@@ -733,7 +741,7 @@ export function LoginPage() {
                   </p>
 
                   {/* Editable display name */}
-                  {!submitError && id && (
+                  {!submitError && id && editToken && (
                     <div className="pixel-bevel p-3" style={{ backgroundColor: '#2a2a45' }}>
                       <label style={{ fontFamily: 'var(--font-pixel)', fontSize: '0.4rem', color: '#6a6a8a' }}>DISPLAY NAME</label>
                       <div className="flex items-center justify-center gap-2 mt-2">
@@ -775,7 +783,7 @@ export function LoginPage() {
                   </div>
 
                   {/* Frame color selector */}
-                  {!submitError && id && (
+                  {!submitError && id && editToken && (
                     <div className="pixel-bevel p-3" style={{ backgroundColor: '#2a2a45' }}>
                       <label style={{ fontFamily: 'var(--font-pixel)', fontSize: '0.4rem', color: '#6a6a8a' }}>{isTop3 ? 'FRAME GRADIENT' : 'FRAME COLOR'}</label>
                       <div className="flex items-center justify-center gap-2 mt-2 flex-wrap">

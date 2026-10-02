@@ -41,4 +41,12 @@ try {
   // Column already exists — ignore
 }
 
+// Add edit_token_hash column if missing (existing databases).
+// Rows created before this column existed stay NULL and can never be edited.
+try {
+  db.exec(`ALTER TABLE submissions ADD COLUMN edit_token_hash TEXT DEFAULT NULL`);
+} catch (_) {
+  // Column already exists — ignore
+}
+
 module.exports = db;
