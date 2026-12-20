@@ -134,6 +134,7 @@ The server listens on `127.0.0.1` only, so Funnel is the only way in from outsid
 | `PORT` | `3001` | Port to listen on |
 | `HOST` | `127.0.0.1` | Interface to bind |
 | `CLIENT_URL` | `http://localhost:5173` | Allowed CORS origin (exact match, no trailing slash) |
+| `SNAKEUP_DATA_DIR` | `server/data` | Directory holding `snekup.db`; created if missing |
 
 ```bash
 nvm install --lts && nvm use --lts
@@ -198,7 +199,7 @@ When a change touches both the API and the client, **deploy the server first, th
 
 ### Backups
 
-The database is a single file at `server/data/snekup.db`. Back it up on a schedule:
+The database is a single file, `snekup.db`, in `server/data/` (or `SNAKEUP_DATA_DIR` if set). Back it up on a schedule:
 
 ```bash
 sqlite3 /opt/snakeup/server/data/snekup.db ".backup /path/to/backups/snekup-$(date +%F).db"

@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 
 console.log('Opening database...');
-const dataDir = path.join(__dirname, 'data');
+const dataDir = process.env.SNAKEUP_DATA_DIR || path.join(__dirname, 'data');
 fs.mkdirSync(dataDir, { recursive: true });
 
 const db = new Database(path.join(dataDir, 'snekup.db'));

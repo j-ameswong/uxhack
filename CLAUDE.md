@@ -107,7 +107,7 @@ All errors are JSON `{ error }` — never HTML or stack traces. Any `/api` route
 
 ## Database Schema
 
-**File:** `server/data/snekup.db`
+**File:** `server/data/snekup.db` (directory overridable with `SNAKEUP_DATA_DIR`)
 
 Table: `submissions`
 
@@ -240,7 +240,7 @@ Table: `submissions`
 - **Server + DB:** self-hosted on the `homelab` tailnet node, exposed publicly via Tailscale Funnel (`https://homelab.<tailnet>.ts.net`). Originally on Railway; trial expired and that data was lost.
 - Server binds to `127.0.0.1` only (`HOST` env, default `127.0.0.1`) — Funnel is the only public entry point.
 - Runs as a systemd service under nvm-managed Node LTS (see README → Deployment).
-- `PORT`, `HOST` and `CLIENT_URL` env vars for server config. CORS allows exactly one origin (`CLIENT_URL`, no trailing slash).
+- `PORT`, `HOST`, `CLIENT_URL` and `SNAKEUP_DATA_DIR` env vars for server config. CORS allows exactly one origin (`CLIENT_URL`, no trailing slash).
 - Server does **not** serve `client/dist` — the frontend is Vercel-only.
 - `better-sqlite3` is native: after an LTS Node upgrade, run `npm run build` in `server/` (rebuilds it) before restarting.
 - `trust proxy` = `loopback`: Funnel overwrites `X-Forwarded-For` with the visitor IP, so `req.ip` is the real client. Rate limits (`server/rateLimits.js`): 120 req/min per IP on all `/api`; 60 accepted submits per 10 min per IP. Limited requests are logged as `rate limited <ip> ...`.
